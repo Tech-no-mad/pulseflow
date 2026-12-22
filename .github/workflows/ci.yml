@@ -1,0 +1,53 @@
+name: PulseFlow CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            compiler: g++
+            extra_flags: "-DPULSEFLOW_ENABLE_ASAN=ON"
+            name: Linux GCC + ASan/UBSan
+          - os: ubuntu-24.04
+            compiler: clang++
+            extra_flags: "-DPULSEFLOW_ENABLE_TSAN=ON"
+            name: Linux Clang + TSan
+          - os: windows-latest
+            compiler: cl
+            extra_flags: ""
+            name: Windows MSVC Release
+
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.name }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: >
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          ${{ matrix.os != 'windows-latest' && format('-DCMAKE_CXX_COMPILER={0}', matrix.compiler) || '' }}
+          ${{ matrix.extra_flags }}
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run CTest
+        run: ctest --test-dir build --output-on-failure -C Release
+
+      - name: Run Benchmark Smoke Check
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            ./build/Release/pulseflow_bench.exe
+          else
+            ./build/pulseflow_bench
+          fi
+        shell: bash
